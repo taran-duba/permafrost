@@ -40,6 +40,7 @@ export function Sidebar({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [refreshing, setRefreshing] = useState<string | null>(null);
   const googleSignedIn = !!status.account || status.demo;
 
   const signIn = async () => {
@@ -60,6 +61,26 @@ export function Sidebar({
       toasts.error(errorText(e));
     }
     onChanged();
+  };
+  /** Ask Drive for what changed (e.g. someone else pushed) and update the counts. */
+  const refresh = async (id: string) => {
+    if (refreshing) return;
+    setRefreshing(id);
+    try {
+      await api.syncNow();
+      const plan = await lite.changes();
+      const n = plan.download.length;
+      toasts.info(n > 0 ? `${n} change${n === 1 ? "" : "s"} to download from Drive` : "Up to date with Drive");
+    } catch (e) {
+      toasts.error(errorText(e));
+    } finally {
+      setRefreshing(null);
+      onChanged();
+    }
+  };
+  const open = (id: string) => {
+    if (status.projects.find((p) => p.id === id)?.active) void refresh(id);
+    else void load(id);
   };
   const load = async (id: string) => {
     if (loading || status.projects.find((p) => p.id === id)?.active) return;
@@ -116,12 +137,12 @@ export function Sidebar({
               className={`project ${selected === p.id ? "selected" : ""} ${p.active ? "active" : ""}`}
               role="option"
               aria-selected={selected === p.id}
-              title={p.root ? `${p.root}\nDouble-click to load` : "Double-click to load"}
+              title={`${p.root ? `${p.root}\n` : ""}${p.active ? "Double-click to refresh from Drive" : "Double-click to load"}`}
               onClick={() => setSelected(p.id)}
-              onDoubleClick={() => load(p.id)}
-              onKeyDown={(e) => e.key === "Enter" && load(p.id)}
+              onDoubleClick={() => open(p.id)}
+              onKeyDown={(e) => e.key === "Enter" && open(p.id)}
             >
-              {loading === p.id && <Spinner size={11} />} {p.name}
+              {(loading === p.id || refreshing === p.id) && <Spinner size={11} />} {p.name}
             </button>
           </li>
         ))}
