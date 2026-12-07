@@ -228,6 +228,14 @@ impl<D: DriveApi> Vault<D> {
             plan.upload.push(item(format!("n:{}", shown(&rel)), Kind::New, &rel));
         }
 
+        // Drive sometimes only gives an email; use the real name they pushed with when we know it.
+        let names = self.index.author_names()?;
+        for i in plan.upload.iter_mut().chain(plan.download.iter_mut()) {
+            if let Some(n) = i.modified_by.as_deref().and_then(|m| names.get(&m.to_lowercase())) {
+                i.modified_by = Some(n.clone());
+            }
+        }
+
         plan.upload.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
         plan.download.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
         Ok(plan)

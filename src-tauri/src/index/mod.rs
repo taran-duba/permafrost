@@ -345,6 +345,21 @@ impl Index {
             .optional()?)
     }
 
+    /// Teammates' real names from their pushes: lowercase email -> name (newest push wins).
+    pub fn author_names(&self) -> Result<std::collections::HashMap<String, String>> {
+        let conn = self.conn();
+        let mut st = conn.prepare(
+            "SELECT author, author_name FROM changesets WHERE author_name != '' AND author_name != author ORDER BY created_time",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = std::collections::HashMap::new();
+        for row in rows {
+            let (email, name) = row?;
+            out.insert(email.to_lowercase(), name);
+        }
+        Ok(out)
+    }
+
     pub fn changeset(&self, id: &str) -> Result<Option<Manifest>> {
         let conn = self.conn();
         let head = conn
