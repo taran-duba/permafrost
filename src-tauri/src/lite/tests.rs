@@ -332,3 +332,21 @@ async fn uploads_and_downloads_report_n_of_total() {
     assert_eq!(got[2], step(2, 2, ""));
     assert!(!got[0].name.is_empty() && !got[1].name.is_empty());
 }
+
+#[tokio::test]
+async fn cancelling_a_download_changes_nothing_locally() {
+    use super::progress::ProgressSink;
+    use std::sync::Arc;
+
+    let (drive, gear, _robot, lite, _perm) = setup().await;
+    let lv = &lite.vault;
+    drive.external_edit(&gear, b"gear v2");
+    let p = plan(lv).await;
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    cancel.notify_one();
+    let sink = ProgressSink::default().with_cancel(cancel);
+    let r = lv.lite_download_with(&keys(&p.download), &sink).await.unwrap();
+    assert!(r.cancelled);
+    assert_eq!(r.downloaded, 0);
+    assert!(!plan(lv).await.download.is_empty(), "the change is still waiting to be downloaded");
+}

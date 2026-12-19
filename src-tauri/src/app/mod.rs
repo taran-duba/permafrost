@@ -59,6 +59,8 @@ pub struct AppState {
     pub sign_in_expired: std::sync::atomic::AtomicBool,
     /// Serializes sync passes so the poller and a manual "Sync now" never overlap.
     pub sync_lock: tokio::sync::Mutex<()>,
+    /// Lite: pressed Cancel while a download is staging.
+    pub lite_cancel: std::sync::Arc<tokio::sync::Notify>,
 }
 
 /// Where the log file and crash reports go.
@@ -104,6 +106,7 @@ impl AppState {
             restoring: Default::default(),
             sign_in_expired: Default::default(),
             sync_lock: Default::default(),
+            lite_cancel: Default::default(),
         }
     }
 

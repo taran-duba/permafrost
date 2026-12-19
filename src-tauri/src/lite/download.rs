@@ -29,6 +29,8 @@ pub struct DownloadReport {
     pub backups: Vec<PathBuf>,
     /// Rows not applied, with the reason.
     pub skipped: Vec<String>,
+    /// Stopped by the user before anything was applied; nothing local changed.
+    pub cancelled: bool,
 }
 
 struct Staged<'a> {
@@ -121,7 +123,15 @@ impl<D: DriveApi> Vault<D> {
             let Some(rev) = f.head_revision_id.clone() else { continue };
             let tmp = stage.join(n.to_string());
             progress.report(staged.len(), total, Path::new(&item.path));
-            self.download_with_retry(id, &rev, f.md5.as_deref(), &tmp).await?;
+            // Only staging is touched until every file is down, so stopping here changes nothing.
+            tokio::select! {
+                biased;
+                _ = progress.cancelled() => {
+                    report.cancelled = true;
+                    return Ok(());
+                }
+                r = self.download_with_retry(id, &rev, f.md5.as_deref(), &tmp) => r?,
+            }
             staged.push(Staged { item, tmp, rev, md5: f.md5.clone() });
         }
         if total > 0 {

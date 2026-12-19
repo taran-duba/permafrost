@@ -113,6 +113,10 @@ export default function LiteApp() {
     setBusy(true);
     try {
       const r = await lite.download(keys);
+      if (r.cancelled) {
+        toasts.info("Download stopped. Nothing on this computer was changed.");
+        return;
+      }
       const parts = [
         r.downloaded && `${r.downloaded} downloaded`,
         r.moved && `${r.moved} moved`,

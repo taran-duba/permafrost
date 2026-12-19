@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChangeItem, Kind } from "./api";
+import { ChangeItem, Kind, lite } from "./api";
 import { who } from "../api";
 import { Spinner } from "../Spinner";
 import { Progress, ProgressBar } from "./ProgressBar";
@@ -121,6 +121,10 @@ export function ChangeList({
   onBack: () => void;
   onApply: (keys: string[], overwrite: string[], message: string) => void;
 }) {
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    if (!busy) setStopping(false);
+  }, [busy]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
   const title = direction === "upload" ? "Upload Changes" : "Download Changes";
@@ -225,12 +229,30 @@ export function ChangeList({
             disabled={busy}
           />
         )}
-        <button className="key key-accent" onClick={apply} disabled={busy || !chosen.length}>
-          {busy && <Spinner size={12} />}
-          {busy
-            ? direction === "upload" ? "Uploading…" : "Downloading…"
-            : `${direction === "upload" ? "Upload" : "Download"} ${chosen.length} item${chosen.length === 1 ? "" : "s"}`}
-        </button>
+        {busy && direction === "download" ? (
+          // The bar already says "downloading"; this is the way out. Once the
+          // last file is down the swap-in is quick and not interruptible.
+          <button
+            className="key key-stop"
+            onClick={() => {
+              setStopping(true);
+              void lite.cancelDownload();
+            }}
+            disabled={stopping || (!!progress && !progress.name)}
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+              <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
+            </svg>
+            {stopping ? "Stopping…" : "Stop"}
+          </button>
+        ) : (
+          <button className="key key-accent" onClick={apply} disabled={busy || !chosen.length}>
+            {busy && <Spinner size={12} />}
+            {busy
+              ? "Uploading…"
+              : `${direction === "upload" ? "Upload" : "Download"} ${chosen.length} item${chosen.length === 1 ? "" : "s"}`}
+          </button>
+        )}
       </footer>
     </section>
   );

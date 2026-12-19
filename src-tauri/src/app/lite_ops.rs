@@ -53,7 +53,10 @@ pub async fn lite_download(app: AppHandle, state: State<'_, AppState>, keys: Vec
     check_keys(&keys)?;
     let v = state.vault().await?;
     let guard = state.sync_lock.lock().await;
-    let r = v.lite_download_with(&keys, &progress_sink(&app)).await;
+    // Drop a Cancel press that arrived while nothing was downloading.
+    let _ = futures_util::FutureExt::now_or_never(state.lite_cancel.notified());
+    let sink = progress_sink(&app).with_cancel(state.lite_cancel.clone());
+    let r = v.lite_download_with(&keys, &sink).await;
     drop(guard);
     match &r {
         Ok(rep) => tracing::info!(downloaded = rep.downloaded, moved = rep.moved, deleted = rep.deleted, skipped = rep.skipped.len(), "downloaded changes"),
@@ -62,6 +65,12 @@ pub async fn lite_download(app: AppHandle, state: State<'_, AppState>, keys: Vec
     let out = state.check_expired(&app, r).await?;
     let _ = app.emit("vault-changed", ());
     Ok(out)
+}
+
+/// Stop the running download. Does nothing once files are being swapped in.
+#[tauri::command]
+pub fn lite_cancel_download(state: State<'_, AppState>) {
+    state.lite_cancel.notify_one();
 }
 
 #[tauri::command]

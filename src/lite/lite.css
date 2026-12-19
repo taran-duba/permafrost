@@ -68,6 +68,7 @@ html.lite-root body {
 .key-google { background: #4285f4; color: #fff; }
 .key-google:hover:not(:disabled) { background: #5a95f5; }
 .key-accent { background: var(--accent); color: var(--accent-text); }
+.key-stop { gap: 7px; }
 .key-accent:hover:not(:disabled) { background: var(--accent-hover); }
 
 /* Sidebar */
