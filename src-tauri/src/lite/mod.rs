@@ -8,6 +8,7 @@
 
 pub mod download;
 pub mod plan;
+pub mod progress;
 pub mod upload;
 
 #[cfg(test)]

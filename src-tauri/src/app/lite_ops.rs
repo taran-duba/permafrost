@@ -12,10 +12,19 @@ use crate::drive::DriveApi;
 use crate::error::{Error, Result};
 use crate::lite::download::DownloadReport;
 use crate::lite::plan::LitePlan;
+use crate::lite::progress::ProgressSink;
 use crate::lite::upload::UploadReport;
 
 fn io_err(e: impl std::fmt::Display) -> Error {
     Error::Io(std::io::Error::other(e.to_string()))
+}
+
+/// A sink that sends each step to the UI's progress bar.
+fn progress_sink(app: &AppHandle) -> ProgressSink {
+    let app = app.clone();
+    ProgressSink::new(move |p| {
+        let _ = app.emit("lite-progress", p);
+    })
 }
 
 fn check_keys(keys: &[String]) -> Result<()> {
@@ -44,7 +53,7 @@ pub async fn lite_download(app: AppHandle, state: State<'_, AppState>, keys: Vec
     check_keys(&keys)?;
     let v = state.vault().await?;
     let guard = state.sync_lock.lock().await;
-    let r = v.lite_download(&keys).await;
+    let r = v.lite_download_with(&keys, &progress_sink(&app)).await;
     drop(guard);
     match &r {
         Ok(rep) => tracing::info!(downloaded = rep.downloaded, moved = rep.moved, deleted = rep.deleted, skipped = rep.skipped.len(), "downloaded changes"),
@@ -72,7 +81,7 @@ pub async fn lite_upload(
     let guard = state.sync_lock.lock().await;
     // Catch up with Drive first, so the upload compares against the latest.
     let r = match v.refresh().await {
-        Ok(_) => v.lite_upload(&keys, &overwrite, &message).await,
+        Ok(_) => v.lite_upload_with(&keys, &overwrite, &message, &progress_sink(&app)).await,
         Err(e) => Err(e),
     };
     drop(guard);

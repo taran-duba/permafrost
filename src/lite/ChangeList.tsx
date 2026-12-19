@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChangeItem, Kind } from "./api";
 import { who } from "../api";
 import { Spinner } from "../Spinner";
+import { Progress, ProgressBar } from "./ProgressBar";
 
 const KIND_LABEL: Record<Kind, string> = {
   new: "New item",
@@ -109,12 +110,14 @@ export function ChangeList({
   direction,
   items,
   busy,
+  progress,
   onBack,
   onApply,
 }: {
   direction: "upload" | "download";
   items: ChangeItem[];
   busy: boolean;
+  progress: Progress | null;
   onBack: () => void;
   onApply: (keys: string[], overwrite: string[], message: string) => void;
 }) {
@@ -204,9 +207,15 @@ export function ChangeList({
         </ul>
       )}
       <footer className="lite-list-foot">
-        <Legend />
-        <span style={{ flex: 1 }} />
-        {direction === "upload" && (
+        {busy ? (
+          <ProgressBar progress={progress} verb={direction === "upload" ? "Uploading" : "Downloading"} />
+        ) : (
+          <>
+            <Legend />
+            <span style={{ flex: 1 }} />
+          </>
+        )}
+        {direction === "upload" && !busy && (
           <input
             className="lite-message"
             placeholder="What changed? (optional)"

@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use super::plan::{ChangeItem, Kind};
+use super::progress::ProgressSink;
 use crate::drive::{props, DriveApi};
 use crate::error::{Error, Result};
 use crate::sync::push::{Journal, JournalItem, SkippedFile};
@@ -39,6 +40,11 @@ impl<D: DriveApi> Vault<D> {
     /// Apply the upload rows with these keys. `overwrite` lists the Mismatch
     /// rows the user chose to upload over the Drive copy.
     pub async fn lite_upload(&self, keys: &[String], overwrite: &[String], message: &str) -> Result<UploadReport> {
+        self.lite_upload_with(keys, overwrite, message, &ProgressSink::default()).await
+    }
+
+    /// `lite_upload`, reporting each file to `progress` as it goes up.
+    pub async fn lite_upload_with(&self, keys: &[String], overwrite: &[String], message: &str, progress: &ProgressSink) -> Result<UploadReport> {
         let plan = self.lite_plan()?;
         self.lite_apply_bookkeeping(&plan)?;
         let overwrite: HashSet<&str> = overwrite.iter().map(String::as_str).collect();
@@ -69,7 +75,9 @@ impl<D: DriveApi> Vault<D> {
 
         if !items.is_empty() {
             let message = if message.trim().is_empty() { DEFAULT_MESSAGE } else { message.trim() };
-            let out = self.run_push(Journal::new(message.to_string(), items, true)).await?;
+            let mut journal = Journal::new(message.to_string(), items, true);
+            journal.progress = progress.clone();
+            let out = self.run_push(journal).await?;
             report.uploaded = out.files;
             report.changeset = (out.files > 0).then_some(out.changeset);
             report.skipped.extend(out.skipped);

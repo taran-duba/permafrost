@@ -18,7 +18,7 @@
 //! locked or changed meanwhile is left out of the push instead of overwritten.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,7 @@ use super::Vault;
 use crate::drive::{props, DriveApi, MetadataPatch, RemoteFile};
 use crate::error::{Error, Result};
 use crate::index::{LocalState, Manifest, META_FOLDER};
+use crate::lite::progress::ProgressSink;
 use crate::names::{cad_kind, CadKind};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -99,6 +100,9 @@ pub(crate) struct Journal {
     /// before their upload started.
     #[serde(default)]
     pub(crate) skipped: Vec<SkippedFile>,
+    /// Where to report "n of total" as files go up. Never saved.
+    #[serde(skip)]
+    pub(crate) progress: ProgressSink,
 }
 
 impl Journal {
@@ -115,6 +119,7 @@ impl Journal {
             committed: false,
             unlocked,
             skipped: Vec::new(),
+            progress: ProgressSink::default(),
         }
     }
 }
@@ -231,6 +236,7 @@ impl<D: DriveApi> Vault<D> {
             committed: false,
             unlocked: false,
             skipped: Vec::new(),
+            progress: ProgressSink::default(),
         };
         self.run_push(j).await
     }
@@ -308,6 +314,7 @@ impl<D: DriveApi> Vault<D> {
             if j.items[n].file_id.is_none() && !retry {
                 j.items[n].create_key = Some(ulid::Ulid::new().to_string());
             }
+            j.progress.report(n, j.items.len(), &j.items[n].rel_path);
             j.items[n].pre_fp = localfs::fingerprint(&self.abs(&j.items[n].rel_path));
             self.save_journal(j)?;
             let uploaded = match self.find_created(&j.items[n], retry).await? {
@@ -319,6 +326,9 @@ impl<D: DriveApi> Vault<D> {
             self.index.apply_remote(std::slice::from_ref(&uploaded), &[])?;
             self.save_journal(j)?;
             n += 1;
+            if n == j.items.len() {
+                j.progress.report(n, n, Path::new(""));
+            }
         }
 
         // 3. Commit.
