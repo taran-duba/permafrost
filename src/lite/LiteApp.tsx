@@ -6,6 +6,7 @@ import { Spinner } from "../Spinner";
 import { useUpdater } from "../updater";
 import { ChangeList } from "./ChangeList";
 import { FirstRun, NewProject, Settings } from "./Dialogs";
+import { useProgress } from "./ProgressBar";
 import { Sidebar } from "./Sidebar";
 import { lite, LiteConfig, LitePlan } from "./api";
 import "../App.css";
@@ -37,6 +38,7 @@ export default function LiteApp() {
   const toasts = useToasts();
   const updater = useUpdater(!import.meta.env.DEV);
   const planBusy = useRef(false);
+  const progress = useProgress(busy);
 
   useEffect(() => {
     document.documentElement.classList.add("lite-root");
@@ -111,6 +113,10 @@ export default function LiteApp() {
     setBusy(true);
     try {
       const r = await lite.download(keys);
+      if (r.cancelled) {
+        toasts.info("Download stopped. Nothing on this computer was changed.");
+        return;
+      }
       const parts = [
         r.downloaded && `${r.downloaded} downloaded`,
         r.moved && `${r.moved} moved`,
@@ -261,6 +267,7 @@ export default function LiteApp() {
             direction={view}
             items={view === "upload" ? ups : downs}
             busy={busy}
+            progress={progress}
             onBack={() => setView("home")}
             onApply={(keys, overwrite, message) => (view === "upload" ? upload(keys, overwrite, message) : download(keys))}
           />

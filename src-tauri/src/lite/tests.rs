@@ -291,3 +291,62 @@ async fn abandoned_pending_tags_stop_holding_files_back() {
     drive.update_metadata(&gear, MetadataPatch::default().set(props::PENDING_CHANGESET, &old)).await.unwrap();
     assert_eq!(kinds(&plan(lv).await.download), [("Gear.SLDPRT", Kind::Revision)]);
 }
+
+#[tokio::test]
+async fn uploads_and_downloads_report_n_of_total() {
+    use super::progress::{Progress, ProgressSink};
+    use std::sync::{Arc, Mutex};
+
+    fn collect() -> (ProgressSink, Arc<Mutex<Vec<Progress>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s2 = seen.clone();
+        (ProgressSink::new(move |p| s2.lock().unwrap().push(p)), seen)
+    }
+    let step = |done: usize, total: usize, name: &str| Progress { done, total, name: name.into() };
+
+    let (drive, gear, robot, lite, _perm) = setup().await;
+    let lv = &lite.vault;
+
+    drive.external_edit(&gear, b"gear v2");
+    drive.external_edit(&robot, b"robot v2");
+    let p = plan(lv).await;
+    let (sink, seen) = collect();
+    lv.lite_download_with(&keys(&p.download), &sink).await.unwrap();
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(
+        got,
+        [step(0, 2, "Gear.SLDPRT"), step(1, 2, "Robot.SLDASM"), step(2, 2, "")],
+        "each file is announced as it starts, then one closing step"
+    );
+
+    write(lv, "Gear.SLDPRT", b"gear v3");
+    write(lv, "Robot.SLDASM", b"robot v3");
+    let p = plan(lv).await;
+    let (sink, seen) = collect();
+    let r = lv.lite_upload_with(&keys(&p.upload), &[], "bump", &sink).await.unwrap();
+    assert_eq!(r.uploaded, 2);
+    let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert_eq!((got[0].done, got[0].total), (0, 2));
+    assert_eq!((got[1].done, got[1].total), (1, 2));
+    assert_eq!(got[2], step(2, 2, ""));
+    assert!(!got[0].name.is_empty() && !got[1].name.is_empty());
+}
+
+#[tokio::test]
+async fn cancelling_a_download_changes_nothing_locally() {
+    use super::progress::ProgressSink;
+    use std::sync::Arc;
+
+    let (drive, gear, _robot, lite, _perm) = setup().await;
+    let lv = &lite.vault;
+    drive.external_edit(&gear, b"gear v2");
+    let p = plan(lv).await;
+    let cancel = Arc::new(tokio::sync::Notify::new());
+    cancel.notify_one();
+    let sink = ProgressSink::default().with_cancel(cancel);
+    let r = lv.lite_download_with(&keys(&p.download), &sink).await.unwrap();
+    assert!(r.cancelled);
+    assert_eq!(r.downloaded, 0);
+    assert!(!plan(lv).await.download.is_empty(), "the change is still waiting to be downloaded");
+}

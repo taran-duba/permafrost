@@ -30,6 +30,8 @@ export interface DownloadReport {
   deleted: number;
   backups: string[];
   skipped: string[];
+  /** Stopped before anything was applied; this computer is unchanged. */
+  cancelled: boolean;
 }
 
 export interface SkippedFile {
@@ -54,6 +56,7 @@ export const lite = {
   config: () => invoke<LiteConfig>("get_config"),
   changes: () => invoke<LitePlan>("lite_changes"),
   download: (keys: string[]) => invoke<DownloadReport>("lite_download", { keys }),
+  cancelDownload: () => invoke<void>("lite_cancel_download"),
   upload: (keys: string[], overwrite: string[], message: string) =>
     invoke<UploadReport>("lite_upload", { keys, overwrite, message }),
   setRoot: (root: string) => invoke<void>("lite_set_root", { root }),

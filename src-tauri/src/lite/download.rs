@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::plan::{ChangeItem, Kind};
+use super::progress::ProgressSink;
 use crate::drive::DriveApi;
 use crate::error::{Error, Result};
 use crate::index::LocalState;
@@ -28,6 +29,8 @@ pub struct DownloadReport {
     pub backups: Vec<PathBuf>,
     /// Rows not applied, with the reason.
     pub skipped: Vec<String>,
+    /// Stopped by the user before anything was applied; nothing local changed.
+    pub cancelled: bool,
 }
 
 struct Staged<'a> {
@@ -73,6 +76,11 @@ impl<D: DriveApi> Vault<D> {
     /// Apply the download rows with these keys. Rows are looked up in a fresh
     /// plan, so a row that no longer applies is skipped rather than forced.
     pub async fn lite_download(&self, keys: &[String]) -> Result<DownloadReport> {
+        self.lite_download_with(keys, &ProgressSink::default()).await
+    }
+
+    /// `lite_download`, reporting each file to `progress` as it comes down.
+    pub async fn lite_download_with(&self, keys: &[String], progress: &ProgressSink) -> Result<DownloadReport> {
         let plan = self.lite_plan()?;
         self.lite_apply_bookkeeping(&plan)?;
         let mut report = DownloadReport::default();
@@ -89,22 +97,45 @@ impl<D: DriveApi> Vault<D> {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();
         let stage = self.staging_dir().join(ulid::Ulid::new().to_string());
         std::fs::create_dir_all(&stage)?;
-        let result = self.download_staged(&picked, &stage, &stamp, &mut report).await;
+        let result = self.download_staged(&picked, &stage, &stamp, progress, &mut report).await;
         let _ = std::fs::remove_dir_all(&stage);
         result.map(|()| report)
     }
 
-    async fn download_staged(&self, picked: &[&ChangeItem], stage: &Path, stamp: &str, report: &mut DownloadReport) -> Result<()> {
+    async fn download_staged(
+        &self,
+        picked: &[&ChangeItem],
+        stage: &Path,
+        stamp: &str,
+        progress: &ProgressSink,
+        report: &mut DownloadReport,
+    ) -> Result<()> {
         // 1. Download everything that has content to staging, verified.
         let mut staged = Vec::new();
+        let total = picked
+            .iter()
+            .filter(|i| matches!(i.kind, Kind::New | Kind::Revision | Kind::Mismatch) && i.file_id.is_some())
+            .count();
         for (n, item) in picked.iter().enumerate() {
             let needs_content = matches!(item.kind, Kind::New | Kind::Revision | Kind::Mismatch);
             let Some(id) = item.file_id.as_deref().filter(|_| needs_content) else { continue };
             let Some(f) = self.index.file(id)? else { continue }; // a Mismatch with Drive deleted
             let Some(rev) = f.head_revision_id.clone() else { continue };
             let tmp = stage.join(n.to_string());
-            self.download_with_retry(id, &rev, f.md5.as_deref(), &tmp).await?;
+            progress.report(staged.len(), total, Path::new(&item.path));
+            // Only staging is touched until every file is down, so stopping here changes nothing.
+            tokio::select! {
+                biased;
+                _ = progress.cancelled() => {
+                    report.cancelled = true;
+                    return Ok(());
+                }
+                r = self.download_with_retry(id, &rev, f.md5.as_deref(), &tmp) => r?,
+            }
             staged.push(Staged { item, tmp, rev, md5: f.md5.clone() });
+        }
+        if total > 0 {
+            progress.report(staged.len(), staged.len(), Path::new(""));
         }
 
         // 2. Swap in downloads, then moves, then deletes.

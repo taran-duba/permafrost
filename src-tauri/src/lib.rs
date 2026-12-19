@@ -79,6 +79,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         app::lite_ops::lite_changes,
         app::lite_ops::lite_download,
         app::lite_ops::lite_upload,
+        app::lite_ops::lite_cancel_download,
         app::lite_ops::lite_set_root,
         app::lite_ops::lite_set_default_parent,
         app::lite_ops::lite_open_default_parent,
